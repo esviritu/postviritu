@@ -99,6 +99,33 @@ def empty_hits() -> pl.DataFrame:
     return pl.DataFrame(schema=HIT_SCHEMA)
 
 
+def _resolve_workspace(
+    tmp_dir: Optional[str], keep: bool, prefix: str
+) -> Tuple[str, bool]:
+    """Resolve the working directory for one search.
+
+    Returns ``(work_dir, owns_work_dir)``. ``owns_work_dir`` is True only when
+    this function created ``work_dir``, so callers may delete it unconditionally
+    and never risk removing a caller-supplied ``tmp_dir`` (and its unrelated
+    contents) on cleanup.
+
+    - ``tmp_dir is None``: a private temp directory is created with
+      :func:`tempfile.mkdtemp` (owned).
+    - ``tmp_dir`` given and ``keep``: artifacts are written directly into
+      ``tmp_dir`` so they can be inspected there afterwards (not owned, never
+      deleted by the search).
+    - ``tmp_dir`` given and not ``keep``: a private subdirectory of ``tmp_dir``
+      is created (owned); only that subdirectory is removed on cleanup, leaving
+      ``tmp_dir`` itself intact.
+    """
+    if tmp_dir is None:
+        return tempfile.mkdtemp(prefix=prefix), True
+    os.makedirs(tmp_dir, exist_ok=True)
+    if keep:
+        return tmp_dir, False
+    return tempfile.mkdtemp(prefix=prefix, dir=tmp_dir), True
+
+
 class Aligner(ABC):
     """Abstract sequence-search backend."""
 
@@ -182,11 +209,7 @@ class Mmseqs2Aligner(Aligner):
                 f"'{self.mmseqs_bin}' not found on PATH. Install mmseqs2 "
                 "(e.g. `conda install -c bioconda mmseqs2`)."
             )
-        if tmp_dir is None:
-            tmp_root = tempfile.mkdtemp(prefix="postviritu_mmseqs_")
-        else:
-            tmp_root = tmp_dir
-            os.makedirs(tmp_root, exist_ok=True)
+        tmp_root, owns_tmp = _resolve_workspace(tmp_dir, keep, "postviritu_mmseqs_")
         result_m8 = os.path.join(tmp_root, result_name)
         mmseqs_tmp = os.path.join(tmp_root, "tmp")
         os.makedirs(mmseqs_tmp, exist_ok=True)
@@ -244,7 +267,7 @@ class Mmseqs2Aligner(Aligner):
                 # Preserve the tabular alignment output; drop only the
                 # mmseqs2 internal working directory.
                 shutil.rmtree(mmseqs_tmp, ignore_errors=True)
-            else:
+            elif owns_tmp:
                 shutil.rmtree(tmp_root, ignore_errors=True)
 
 
@@ -861,11 +884,7 @@ class BlastnAligner(Aligner):
         result_name: str = "result.m8",
         query_nonN_len: Optional[Dict[str, int]] = None,
     ) -> pl.DataFrame:
-        if tmp_dir is None:
-            tmp_root = tempfile.mkdtemp(prefix="postviritu_blastn_")
-        else:
-            tmp_root = tmp_dir
-            os.makedirs(tmp_root, exist_ok=True)
+        tmp_root, owns_tmp = _resolve_workspace(tmp_dir, keep, "postviritu_blastn_")
 
         result_path = os.path.join(tmp_root, result_name)
         batch_fastas: List[str] = []
@@ -1006,7 +1025,7 @@ class BlastnAligner(Aligner):
                 for batch_fasta in batch_fastas:
                     if os.path.isfile(batch_fasta):
                         os.remove(batch_fasta)
-            else:
+            elif owns_tmp:
                 shutil.rmtree(tmp_root, ignore_errors=True)
 
 
@@ -1053,11 +1072,7 @@ class LocalBlastnAligner(Aligner):
                 f"'{self.blastn_bin}' not found on PATH. Install BLAST+ "
                 "(e.g. `conda install -c bioconda blast`)."
             )
-        if tmp_dir is None:
-            tmp_root = tempfile.mkdtemp(prefix="postviritu_blastn_")
-        else:
-            tmp_root = tmp_dir
-            os.makedirs(tmp_root, exist_ok=True)
+        tmp_root, owns_tmp = _resolve_workspace(tmp_dir, keep, "postviritu_blastn_")
         result_tsv = os.path.join(tmp_root, result_name)
         cmd = [
             self.blastn_bin,
@@ -1110,7 +1125,7 @@ class LocalBlastnAligner(Aligner):
             )
             return hits
         finally:
-            if not keep:
+            if not keep and owns_tmp:
                 shutil.rmtree(tmp_root, ignore_errors=True)
 
 

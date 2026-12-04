@@ -133,9 +133,17 @@ def test_local_blastn_keep_controls_result_file(tmp_path, monkeypatch):
     aligner.search(str(query_fasta), tmp_dir=str(kept), keep=True, result_name="s.m8")
     assert (kept / "s.m8").is_file()
 
+    # Without --keep, a caller-supplied tmp_dir is preserved (never deleted),
+    # but holds none of the search's leftover files afterwards.
     dropped = tmp_path / "dropped"
-    hits = aligner.search(str(query_fasta), tmp_dir=str(dropped))
-    assert not dropped.exists()
+    sentinel = dropped / "keep_me.txt"
+    dropped.mkdir()
+    sentinel.write_text("unrelated")
+    hits = aligner.search(str(query_fasta), tmp_dir=str(dropped), result_name="s.m8")
+    assert dropped.exists()
+    assert sentinel.is_file()
+    assert not (dropped / "s.m8").exists()
+    assert list(dropped.iterdir()) == [sentinel]
     assert hits.height == 2
 
 

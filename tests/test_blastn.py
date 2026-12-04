@@ -453,6 +453,27 @@ def test_blastn_aligner_keep_writes_result_table(tmp_path, monkeypatch):
     assert not (work / "batch_0.fasta").exists()
 
 
+def test_blastn_aligner_preserves_caller_tmp_dir(tmp_path):
+    """A caller-supplied tmp_dir (and its unrelated contents) survives cleanup.
+
+    Regression test: cleanup must only remove a directory the search itself
+    created, never the caller's ``tmp_dir``. An empty query short-circuits
+    before any network call, so the finally-block cleanup runs on its own.
+    """
+    work = tmp_path / "work"
+    work.mkdir()
+    sentinel = work / "keep_me.txt"
+    sentinel.write_text("unrelated")
+    query_fasta = tmp_path / "queries.fasta"
+    write_fasta({}, str(query_fasta))
+
+    BlastnAligner().search(str(query_fasta), tmp_dir=str(work), keep=False)
+
+    assert work.exists()
+    assert sentinel.is_file()
+    assert list(work.iterdir()) == [sentinel]
+
+
 def test_blastn_aligner_filters_excluded_taxids(tmp_path, monkeypatch):
     def fake_qblast(*args, **kwargs):
         return io.BytesIO(
