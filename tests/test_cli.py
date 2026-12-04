@@ -25,7 +25,7 @@ def test_cli_version(capsys):
     with pytest.raises(SystemExit) as exc:
         _build_parser().parse_args(["--version"])
     assert exc.value.code == 0
-    assert capsys.readouterr().out.strip() == "postviritu 0.4.0"
+    assert capsys.readouterr().out.strip() == "postviritu 0.4.1"
 
 
 @pytest.mark.parametrize("base", [_MMSEQS, _BLASTN], ids=["mmseqs", "blastn"])
